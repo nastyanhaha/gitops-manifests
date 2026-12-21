@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: gitops-lab
-          image: ghcr.io/owner/repository:bootstrap
+          image: ghcr.io/nastyanhaha/gitops-manifests:3b4ffd718fae065e4242722b032010af654ad4b9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
