@@ -1,0 +1,50 @@
+---
+- name: Prepare the GitOps lab environment
+  hosts: all
+  become: true
+  tasks:
+    - name: Install Ubuntu packages
+      ansible.builtin.apt:
+        update_cache: true
+        name:
+          - docker.io
+          - git
+          - curl
+          - unzip
+          - python3
+          - ca-certificates
+        state: present
+
+    - name: Start Docker
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Install Minikube
+      ansible.builtin.get_url:
+        url: https://storage.googleapis.com/minikube/releases/v1.39.0/minikube-linux-amd64
+        dest: /usr/local/bin/minikube
+        mode: "0755"
+
+    - name: Install kubectl
+      ansible.builtin.get_url:
+        url: https://dl.k8s.io/release/v1.37.0/bin/linux/amd64/kubectl
+        dest: /usr/local/bin/kubectl
+        mode: "0755"
+
+    - name: Download Terraform
+      ansible.builtin.get_url:
+        url: https://releases.hashicorp.com/terraform/1.9.8/terraform_1.9.8_linux_amd64.zip
+        dest: /tmp/terraform_1.9.8_linux_amd64.zip
+        mode: "0644"
+
+    - name: Install Terraform
+      ansible.builtin.command:
+        argv:
+          - unzip
+          - /tmp/terraform_1.9.8_linux_amd64.zip
+          - terraform
+          - -d
+          - /usr/local/bin
+        creates: /usr/local/bin/terraform

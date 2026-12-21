@@ -1,0 +1,93 @@
+name: Java CI/CD to GitOps
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'pom.xml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'scripts/update_image.py'
+      - 'tests/**'
+      - '.github/workflows/ci-cd.yml'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: gitops-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Test and package
+        run: mvn -B clean verify
+
+      - name: Test manifest updater
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish image
+        id: image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
+          docker build -t "$image" .
+          docker push "$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Commit desired image to Git
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        shell: bash
+        run: |
+          git fetch origin main
+          if ! git diff --quiet "$GITHUB_SHA" origin/main -- src pom.xml Dockerfile .dockerignore scripts/update_image.py tests .github/workflows/ci-cd.yml; then
+            echo "A newer source revision is on main. Its workflow will publish it."
+            exit 0
+          fi
+          git switch --detach origin/main
+          python3 scripts/update_image.py --image "$IMAGE"
+          if git diff --quiet -- k8s/deployment.yaml; then
+            echo "The manifest already references this image."
+            exit 0
+          fi
+          git config user.name "GitHub Actions"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add k8s/deployment.yaml
+          git commit -m "Deploy image for $GITHUB_SHA"
+          git push origin HEAD:main
+
+      - name: Notify Slack when configured
+        if: always() && github.event_name != 'pull_request' && env.SLACK_WEBHOOK_URL != ''
+        shell: bash
+        env:
+          RESULT: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          payload=$(jq -n --arg status "$RESULT" --arg url "$RUN_URL" '{text: ("GitOps pipeline: " + $status + " " + $url)}')
+          curl --fail --silent --show-error -H 'Content-Type: application/json' --data "$payload" "$SLACK_WEBHOOK_URL"

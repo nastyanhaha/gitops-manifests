@@ -1,0 +1,10 @@
+target/
+.demo/
+.vagrant/
+*.log
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+__pycache__/
+infra/argocd-application.generated.yaml
