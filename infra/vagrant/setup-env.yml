@@ -21,6 +21,12 @@
         state: started
         enabled: true
 
+    - name: Add vagrant user to docker group
+      ansible.builtin.user:
+        name: vagrant
+        groups: docker
+        append: true
+
     - name: Install Minikube
       ansible.builtin.get_url:
         url: https://storage.googleapis.com/minikube/releases/v1.39.0/minikube-linux-amd64
@@ -33,6 +39,11 @@
         dest: /usr/local/bin/kubectl
         mode: "0755"
 
+    - name: Install Helm
+      ansible.builtin.shell: curl -fsSL -o /tmp/get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get_helm.sh && bash /tmp/get_helm.sh
+      args:
+        creates: /usr/local/bin/helm
+
     - name: Download Terraform
       ansible.builtin.get_url:
         url: https://releases.hashicorp.com/terraform/1.9.8/terraform_1.9.8_linux_amd64.zip
@@ -43,6 +54,7 @@
       ansible.builtin.command:
         argv:
           - unzip
+          - -o
           - /tmp/terraform_1.9.8_linux_amd64.zip
           - terraform
           - -d

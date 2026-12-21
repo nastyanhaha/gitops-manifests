@@ -22,11 +22,16 @@ concurrency:
 jobs:
   pipeline:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
     env:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -40,6 +45,17 @@ jobs:
 
       - name: Test manifest updater
         run: python3 -m unittest discover -s tests -v
+
+      - name: SonarQube Scan and Quality Gate
+        if: github.event_name != 'pull_request'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: >
+          mvn -B sonar:sonar
+          -Dsonar.projectKey=nastyanhaha_gitops-manifests
+          -Dsonar.organization=nastyanhaha
+          -Dsonar.host.url=https://sonarcloud.io
+          -Dsonar.qualitygate.wait=true
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -76,18 +92,16 @@ jobs:
             echo "The manifest already references this image."
             exit 0
           fi
-          git config user.name "GitHub Actions"
+          git config user.name "GitHub Actions Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add k8s/deployment.yaml
           git commit -m "Deploy image for $GITHUB_SHA"
+          git pull --rebase origin main
           git push origin HEAD:main
 
-      - name: Notify Slack when configured
+      - name: Slack Notification
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          fields: repo,message,commit,author,action,eventName,ref,workflow,job,took
         if: always() && github.event_name != 'pull_request' && env.SLACK_WEBHOOK_URL != ''
-        shell: bash
-        env:
-          RESULT: ${{ job.status }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          payload=$(jq -n --arg status "$RESULT" --arg url "$RUN_URL" '{text: ("GitOps pipeline: " + $status + " " + $url)}')
-          curl --fail --silent --show-error -H 'Content-Type: application/json' --data "$payload" "$SLACK_WEBHOOK_URL"
